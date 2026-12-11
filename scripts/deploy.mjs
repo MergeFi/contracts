@@ -5,18 +5,15 @@ import { fileURLToPath } from "node:url";
 import {
   Keypair,
   TransactionBuilder,
-  Networks,
   BASE_FEE,
   Operation,
   Address,
   rpc,
 } from "@stellar/stellar-sdk";
 import { submitAndWait } from "./lib/submit.mjs";
+import { NETWORK, NETWORK_PASSPHRASE, RPC_URL } from "./lib/config.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const RPC_URL = process.env.RPC_URL || "https://soroban-testnet.stellar.org";
-const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE || Networks.TESTNET;
-const NETWORK = process.env.NETWORK || "testnet";
 
 const server = new rpc.Server(RPC_URL);
 const deployerSecret = process.env.DEPLOYER_SECRET;
