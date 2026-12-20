@@ -386,6 +386,12 @@ mod contract {
 
             if payouts.fee > 0 {
                 token_client.transfer(&contract_address, &treasury, &payouts.fee);
+                PoolPaidTo {
+                    pool_id,
+                    recipient: treasury.clone(),
+                    amount: payouts.fee,
+                }
+                .publish(&env);
             }
             for (recipient, share) in payouts.shares.iter() {
                 if share > 0 {
