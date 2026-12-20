@@ -95,9 +95,6 @@ mod contract {
             if fee_bps > mergefi_common::MAX_FEE_BPS {
                 return Err(Error::InvalidFee);
             }
-            if fee_bps as i128 > BPS_DENOMINATOR {
-                return Err(Error::InvalidFee);
-            }
             mergefi_common::reject_self_address(&env, &treasury)
                 .map_err(|_| Error::InvalidTreasury)?;
             env.storage().instance().set(&DataKey::Admin, &admin);
