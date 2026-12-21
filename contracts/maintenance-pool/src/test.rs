@@ -81,6 +81,15 @@ fn test_pool_lifecycle_and_admin_events() {
         &contract_id,
         PoolPaidTo {
             pool_id: 445,
+            recipient: treasury.clone(),
+            amount: 100,
+        },
+    );
+    assert_event(
+        &env,
+        &contract_id,
+        PoolPaidTo {
+            pool_id: 445,
             recipient,
             amount: 900,
         },
