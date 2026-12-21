@@ -1054,6 +1054,9 @@ mod contract {
         /// Admin-only: rotate the treasury address.
         pub fn set_treasury(env: Env, new_treasury: Address) -> Result<(), Error> {
             require_admin(&env)?.require_auth();
+            if new_treasury == env.current_contract_address() {
+                return Err(Error::InvalidTreasury);
+            }
             let old_treasury =
                 mergefi_common::require_treasury::<DataKey>(&env).ok_or(Error::NotInitialized)?;
             mergefi_common::reject_self_address(&env, &new_treasury)
