@@ -13,6 +13,13 @@ use soroban_sdk::{
 };
 
 fn setup(env: &Env) -> (Address, Address, Address, EscrowContractClient<'_>) {
+    setup_with_fee(env, 500)
+}
+
+fn setup_with_fee(
+    env: &Env,
+    fee_bps: u32,
+) -> (Address, Address, Address, EscrowContractClient<'_>) {
     let Actors {
         admin,
         oracle,
@@ -20,7 +27,7 @@ fn setup(env: &Env) -> (Address, Address, Address, EscrowContractClient<'_>) {
     } = Actors::generate(env);
     let contract_id = env.register(EscrowContract, ());
     let client = EscrowContractClient::new(env, &contract_id);
-    client.initialize(&admin, &oracle, &treasury, &500u32, &None, &None); // 5% fee
+    client.initialize(&admin, &oracle, &treasury, &fee_bps, &None, &None);
     (contract_id, admin, treasury, client)
 }
 
@@ -366,6 +373,56 @@ fn test_release_with_team_split() {
     assert_eq!(token_client.balance(&alice), alice_expected);
     assert_eq!(token_client.balance(&bob), bob_expected);
     assert_eq!(token_client.balance(&treasury), 50_0000000i128);
+}
+
+#[test]
+fn test_release_with_minimum_fee_and_asymmetric_recipients() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _admin, treasury, client) = setup_with_fee(&env, 1);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, token_client) = create_token(&env, &token_admin);
+    let sponsor = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    asset_client.mint(&sponsor, &9_999i128);
+
+    client.fund(&3u64, &sponsor, &token_addr, &9_999i128, &1_000u64, &None);
+    client.release(
+        &3u64,
+        &vec![&env, (alice.clone(), 6_000u32), (bob.clone(), 4_000u32)],
+    );
+
+    // At 1 bps, the fee truncates to zero for this amount. Recipient rounding
+    // still distributes the full amount across the asymmetric 60/40 split.
+    assert_eq!(token_client.balance(&treasury), 0);
+    assert_eq!(token_client.balance(&alice), 5_999);
+    assert_eq!(token_client.balance(&bob), 4_000);
+}
+
+#[test]
+fn test_release_with_maximum_fee_and_asymmetric_recipients() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _admin, treasury, client) = setup_with_fee(&env, mergefi_common::MAX_FEE_BPS);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, token_client) = create_token(&env, &token_admin);
+    let sponsor = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    asset_client.mint(&sponsor, &10_000i128);
+
+    client.fund(&4u64, &sponsor, &token_addr, &10_000i128, &1_000u64, &None);
+    client.release(
+        &4u64,
+        &vec![&env, (alice.clone(), 6_000u32), (bob.clone(), 4_000u32)],
+    );
+
+    assert_eq!(token_client.balance(&treasury), 1_000);
+    assert_eq!(token_client.balance(&alice), 5_400);
+    assert_eq!(token_client.balance(&bob), 3_600);
 }
 
 #[test]
