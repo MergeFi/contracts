@@ -10,7 +10,8 @@
 #![warn(missing_docs)]
 
 mod error;
-mod events;
+#[allow(missing_docs)]
+pub mod events;
 mod types;
 
 #[cfg(test)]
@@ -205,20 +206,6 @@ mod contract {
             }
 
             let pkey = DataKey::Pool(pool_id);
-            let is_new_pool = !env.storage().persistent().has(&pkey);
-            let mut pool: MaintenancePool = match env.storage().persistent().get(&pkey) {
-                Some(p) => p,
-                None => MaintenancePool {
-                    token: token.clone(),
-                    creator: sponsor.clone(),
-                    balance: 0,
-                    total_deposited: 0,
-                    total_withdrawn: 0,
-                    created_at: env.ledger().timestamp(),
-                    deposit_count: 0,
-                    last_withdraw_at: 0,
-                },
-            };
             let mut pool: MaintenancePool = env
                 .storage()
                 .persistent()
@@ -327,16 +314,6 @@ mod contract {
                 extend_ttl(&env, &DataKey::Deposit(pool_id, i));
             }
             extend_instance_ttl(&env);
-            if is_new_pool {
-                PoolCreated {
-                    pool_id,
-                    sponsor: sponsor.clone(),
-                    token: token.clone(),
-                    created_at: pool.created_at,
-                    creator: sponsor.clone(),
-                }
-                .publish(&env);
-            }
             PoolDeposited {
                 pool_id,
                 sponsor,
@@ -362,6 +339,9 @@ mod contract {
         ) -> Result<(), Error> {
             if is_paused(&env) {
                 return Err(Error::ContractPaused);
+            }
+            if is_pool_closed(&env, pool_id) {
+                return Err(Error::PoolClosed);
             }
 
             require_oracle(&env)?.require_auth();
@@ -547,6 +527,10 @@ mod contract {
                     .ok_or(Error::ArithmeticOverflow)?;
             }
 
+            if total_unreclaimed == 0 {
+                return Err(Error::InsufficientBalance);
+            }
+
             // If this sponsor holds the only remaining (non-zero) deposit, give
             // them the entire pool balance rather than the rounded-down pro-rata
             // share. This prevents integer division from locking a dust remainder
@@ -601,6 +585,9 @@ mod contract {
                 .ok_or(Error::ArithmeticOverflow)?;
             env.storage().persistent().set(&pkey, &pool);
             extend_ttl(&env, &pkey);
+            for i in 0..pool.deposit_count {
+                extend_ttl(&env, &DataKey::Deposit(pool_id, i));
+            }
             extend_instance_ttl(&env);
             DepositReclaimed {
                 pool_id,
@@ -876,9 +863,7 @@ mod contract {
         /// A cheaper alternative to `get_pool` for callers that only need an
         /// existence check without loading the full pool record.
         pub fn pool_exists(env: Env, pool_id: u64) -> bool {
-            env.storage()
-                .persistent()
-                .has(&DataKey::Pool(pool_id))
+            env.storage().persistent().has(&DataKey::Pool(pool_id))
         }
 
         /// Returns the total number of pools ever created by `create_pool` (#947).
@@ -891,6 +876,8 @@ mod contract {
                 .instance()
                 .get(&DataKey::PoolCounter)
                 .unwrap_or(0u64)
+        }
+
         /// Returns the address that created `pool_id` (#952).
         ///
         /// This is the `creator` argument passed to `create_pool`, now
@@ -1152,20 +1139,6 @@ mod contract {
 pub use contract::{
     MaintenancePoolContract, MaintenancePoolContractArgs, MaintenancePoolContractClient,
 };
-
-/// Event types published by the maintenance-pool contract.
-///
-/// These mirror the on-chain event schema and are intended for indexers and
-/// off-chain consumers that decode contract events; they are not needed to
-/// call the contract.
-pub mod events {
-    pub use crate::contract::{
-        AdminChanged, AdminRecovered, ContractInitialized, ContractPaused, ContractUnpaused,
-        ContractUpgraded, DepositReclaimed, FeeBpsChanged, OracleChanged, PoolCreated,
-        PoolDeposited, PoolKeptAlive, PoolPaidTo, PoolRecipientSkipped, PoolSwept, PoolWithdrawn,
-        TreasuryChanged,
-    };
-}
 
 /// Computes the most recent activity timestamp for a pool, considering all
 /// activity signals that should reset the inactivity window for deposit reclaim.
